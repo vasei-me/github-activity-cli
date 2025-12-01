@@ -1,47 +1,44 @@
 #!/usr/bin/env node
-
-import { GetUserActivityUseCase } from "./core/use-cases/get-user-activity";
+import { program } from "commander";
+import { GetUserActivity } from "./core/use-cases/get-user-activity";
 import { CliHandler } from "./infrastructure/cli/cli-handler";
 import { GitHubApiRepository } from "./infrastructure/http/github-api-repository";
 import { CliPresenter } from "./presentation/cli-presenter";
 
-class GitHubActivityApp {
-  private cliHandler: CliHandler;
-  private presenter: CliPresenter;
-
-  constructor() {
-    this.cliHandler = new CliHandler();
-    this.presenter = new CliPresenter();
-  }
-
-  async run(): Promise<void> {
+// تنظیمات CLI
+program
+  .name("github-activity")
+  .description("Fetch and display GitHub user activity")
+  .version("1.0.0")
+  .argument("<username>", "GitHub username")
+  .option("-l, --limit <number>", "Limit number of activities", "10")
+  .option(
+    "-f, --format <type>",
+    "Output format (simple, json, detailed)",
+    "simple"
+  )
+  .option("-v, --verbose", "Show detailed logs")
+  .action(async (username, options) => {
     try {
-      const { username, options } = this.cliHandler.parseArguments(
-        process.argv
-      );
+      console.log(`🔍 Fetching activity for @${username}...`);
 
-      const githubRepo = new GitHubApiRepository();
-      const useCase = new GetUserActivityUseCase(githubRepo, this.presenter);
+      // ایجاد وابستگی‌ها
+      const repository = new GitHubApiRepository();
+      const presenter = new CliPresenter(options.format, options.verbose);
+      const useCase = new GetUserActivity(repository);
 
-      await useCase.execute(username, options);
-    } catch (error) {
-      if (error instanceof Error) {
-        if (error.message.includes("help")) {
-          this.presenter.displayHelp();
-        } else {
-          this.presenter.displayError(error.message);
-        }
-      } else {
-        this.presenter.displayError("An unexpected error occurred");
-      }
+      // اجرای دستور
+      const handler = new CliHandler(useCase, presenter);
+      await handler.handle(username, {
+        limit: parseInt(options.limit),
+        format: options.format,
+        verbose: options.verbose,
+      });
+    } catch (error: any) {
+      console.error("\n❌ Error:", error.message);
       process.exit(1);
     }
-  }
-}
+  });
 
-// اجرای برنامه
-const app = new GitHubActivityApp();
-app.run().catch((error) => {
-  console.error("💥 Unexpected application error:", error);
-  process.exit(1);
-});
+// پارس کردن آرگومان‌ها
+program.parse();

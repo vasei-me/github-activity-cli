@@ -1,14 +1,24 @@
 import { GitHubEvent } from "./github-event";
 
 export interface ActivityResult {
-  success: boolean;
-  data?: GitHubEvent[];
-  error?: string;
-  username?: string;
-  totalCount?: number;
+  username: string;
+  events: GitHubEvent[];
+  totalEvents: number;
+  fetchedAt: Date;
+  rateLimit: {
+    limit: number;
+    remaining: number;
+    resetAt: Date;
+  };
 }
 
-export interface ActivityOptions {
-  limit?: number;
-  verbose?: boolean;
+export class ActivityError extends Error {
+  constructor(
+    message: string,
+    public statusCode?: number,
+    public type?: string
+  ) {
+    super(message);
+    this.name = "ActivityError";
+  }
 }

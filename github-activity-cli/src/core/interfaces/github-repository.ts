@@ -1,10 +1,14 @@
-import { ActivityOptions } from "../entities/activity-result";
-import { GitHubEvent } from "../entities/github-event";
+import { ActivityResult, GitHubEvent } from "../entities";
 
-export interface GitHubRepository {
-  getUserEvents(
+export interface IGitHubRepository {
+  getUserActivity(username: string, limit?: number): Promise<GitHubEvent[]>;
+  getUserActivityWithMetadata(
     username: string,
-    options?: ActivityOptions
-  ): Promise<GitHubEvent[]>;
-  validateUsername(username: string): boolean;
+    limit?: number
+  ): Promise<ActivityResult>;
+  getRateLimit(): Promise<{
+    limit: number;
+    remaining: number;
+    resetAt: Date;
+  }>;
 }

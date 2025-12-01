@@ -1,33 +1,35 @@
 {
   "name": "github-activity-cli",
   "version": "1.0.0",
-  "description": "Fetch GitHub user activity from command line",
+  "description": "CLI tool to fetch GitHub user activity",
   "main": "dist/index.js",
-  "bin": {
-    "github-activity": "dist/index.js"
-  },
   "scripts": {
     "build": "tsc",
+    "build:simple": "tsc src/simple-index.ts --outDir dist --module commonjs --target es2020",
     "start": "node dist/index.js",
+    "start:simple": "node dist/simple-index.js",
     "dev": "ts-node src/index.ts",
-    "clean": "rm -rf dist"
+    "dev:simple": "ts-node src/simple-index.ts",
+    "test": "echo \"No tests yet\"",
+    "lint": "echo \"No linting yet\""
+  },
+  "bin": {
+    "github-activity": "./dist/index.js",
+    "github-activity-simple": "./dist/simple-index.js"
   },
   "keywords": [
     "github",
     "cli",
-    "activity",
-    "api"
+    "activity"
   ],
-  "author": "Your Name",
+  "author": "",
   "license": "MIT",
-  "dependencies": {
-    "axios": "^1.13.2"
-  },
   "devDependencies": {
-    "@types/axios": "^0.9.36",
-    "@types/node": "^20.19.25",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "ts-node": "^10.9.0"
   },
-  "type": "commonjs"
+  "dependencies": {
+    "commander": "^11.0.0"
+  }
 }

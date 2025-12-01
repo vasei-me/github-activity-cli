@@ -1,92 +1,155 @@
-import axios from "axios";
-import { ActivityOptions } from "../../core/entities/activity-result";
-import { GitHubEvent } from "../../core/entities/github-event";
-import { GitHubRepository } from "../../core/interfaces/github-repository";
+import https from "https";
+import { ActivityResult, GitHubEvent } from "../../core/entities";
+import { IGitHubRepository } from "../../core/interfaces/github-repository";
 
-export class GitHubApiRepository implements GitHubRepository {
-  private client;
+export class GitHubApiRepository implements IGitHubRepository {
+  private readonly BASE_URL = "https://api.github.com";
+  private readonly USER_AGENT = "GitHub-Activity-CLI/1.0.0";
 
-  constructor() {
-    this.client = axios.create({
-      baseURL: "https://api.github.com",
-      timeout: 10000,
-      headers: {
-        "User-Agent": "GitHub-Activity-CLI/1.0.0",
-        Accept: "application/vnd.github.v3+json",
-      },
+  async getUserActivity(
+    username: string,
+    limit: number = 10
+  ): Promise<GitHubEvent[]> {
+    return new Promise((resolve, reject) => {
+      // ساخت URL درست
+      const url = `${this.BASE_URL}/users/${encodeURIComponent(
+        username
+      )}/events?per_page=${limit}`;
+
+      console.log(`🔗 Calling GitHub API: ${url}`);
+
+      const options = {
+        headers: {
+          "User-Agent": this.USER_AGENT,
+          Accept: "application/vnd.github.v3+json",
+        },
+      };
+
+      const req = https.get(url, options, (res) => {
+        console.log(`📡 Status Code: ${res.statusCode}`);
+
+        let data = "";
+
+        res.on("data", (chunk) => {
+          data += chunk;
+        });
+
+        res.on("end", () => {
+          console.log(`📦 Received ${data.length} bytes of data`);
+
+          if (res.statusCode === 200) {
+            try {
+              const events: GitHubEvent[] = JSON.parse(data);
+              console.log(`✅ Success! Found ${events.length} events`);
+              resolve(events);
+            } catch (error) {
+              const err = error as Error;
+              console.error("❌ JSON Parse Error:", err.message);
+              reject(new Error("Failed to parse GitHub API response"));
+            }
+          } else if (res.statusCode === 404) {
+            reject(new Error(`User '${username}' not found`));
+          } else if (res.statusCode === 403) {
+            reject(
+              new Error("GitHub API rate limit exceeded. Try again later.")
+            );
+          } else if (res.statusCode === 401) {
+            reject(new Error("Authentication required"));
+          } else {
+            reject(new Error(`GitHub API error: ${res.statusCode}`));
+          }
+        });
+      });
+
+      req.on("error", (error) => {
+        console.error("❌ Network Error:", error.message);
+        reject(new Error(`Network error: ${error.message}`));
+      });
+
+      // تایم‌اوت برای جلوگیری از گیر کردن
+      req.setTimeout(15000, () => {
+        req.destroy();
+        reject(new Error("Request timeout after 15 seconds"));
+      });
     });
   }
 
-  validateUsername(username: string): boolean {
-    // GitHub username validation: alphanumeric and hyphens, 1-39 characters
-    const usernameRegex = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
-    return usernameRegex.test(username);
-  }
-
-  async getUserEvents(
+  async getUserActivityWithMetadata(
     username: string,
-    options?: ActivityOptions
-  ): Promise<GitHubEvent[]> {
-    try {
-      const response = await this.client.get<GitHubEvent[]>(
-        `/users/${username}/events`
-      );
+    limit?: number
+  ): Promise<ActivityResult> {
+    const events = await this.getUserActivity(username, limit);
+    const rateLimit = await this.getRateLimit();
 
-      let events = response.data;
-
-      // Apply limit if specified
-      if (options?.limit && options.limit > 0) {
-        events = events.slice(0, options.limit);
-      }
-
-      return events;
-    } catch (error: any) {
-      this.handleApiError(error, username);
-    }
+    return {
+      username,
+      events,
+      totalEvents: events.length,
+      fetchedAt: new Date(),
+      rateLimit,
+    };
   }
 
-  private handleApiError(error: any, username: string): never {
-    if (error.response) {
-      const status = error.response.status;
-      const message = error.response.data?.message || error.message;
+  async getRateLimit(): Promise<{
+    limit: number;
+    remaining: number;
+    resetAt: Date;
+  }> {
+    return new Promise((resolve) => {
+      // reject حذف شد
+      const url = `${this.BASE_URL}/rate_limit`;
 
-      switch (status) {
-        case 404:
-          throw new Error(`GitHub user '${username}' not found`);
+      const options = {
+        headers: {
+          "User-Agent": this.USER_AGENT,
+          Accept: "application/vnd.github.v3+json",
+        },
+      };
 
-        case 403:
-          if (error.response.headers["x-ratelimit-remaining"] === "0") {
-            const resetTime = error.response.headers["x-ratelimit-reset"];
-            const resetDate = resetTime
-              ? new Date(parseInt(resetTime) * 1000)
-              : null;
-            throw new Error(
-              `API rate limit exceeded. Please try again after ${resetDate?.toLocaleTimeString()}`
-            );
-          }
-          throw new Error(
-            "Access forbidden. Please check your network or try again later."
-          );
+      https
+        .get(url, options, (res) => {
+          let data = "";
 
-        case 401:
-          throw new Error(
-            "Authentication failed. The GitHub API may be experiencing issues."
-          );
+          res.on("data", (chunk) => {
+            data += chunk;
+          });
 
-        case 500:
-        case 502:
-        case 503:
-          throw new Error(
-            "GitHub API is currently unavailable. Please try again later."
-          );
-
-        default:
-          throw new Error(`Failed to fetch user activity: ${message}`);
-      }
-    } else if (error.request) {
-      throw new Error("Network error: Unable to connect to GitHub API");
-    } else {
-      throw new Error(`Unexpected error: ${error.message}`);
-    }
+          res.on("end", () => {
+            if (res.statusCode === 200) {
+              try {
+                const result = JSON.parse(data);
+                const resources = result.resources.core;
+                resolve({
+                  limit: resources.limit,
+                  remaining: resources.remaining,
+                  resetAt: new Date(resources.reset * 1000),
+                });
+              } catch (error) {
+                // در صورت خطا، مقادیر پیش‌فرض برگردان
+                resolve({
+                  limit: 60,
+                  remaining: 60,
+                  resetAt: new Date(Date.now() + 3600000),
+                });
+              }
+            } else {
+              // در صورت خطا، مقادیر پیش‌فرض
+              resolve({
+                limit: 60,
+                remaining: 60,
+                resetAt: new Date(Date.now() + 3600000),
+              });
+            }
+          });
+        })
+        .on("error", () => {
+          // در صورت خطای شبکه، مقادیر پیش‌فرض
+          resolve({
+            limit: 60,
+            remaining: 60,
+            resetAt: new Date(Date.now() + 3600000),
+          });
+        });
+    });
   }
 }

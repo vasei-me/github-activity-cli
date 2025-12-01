@@ -1,71 +1,51 @@
-import { ActivityOptions } from "../../core/entities/activity-result";
+import { IActivityPresenter } from "../../core/interfaces/activity-presenter";
+import { GetUserActivity } from "../../core/use-cases/get-user-activity";
 
-export interface CliArguments {
-  username: string;
-  options: ActivityOptions;
+export interface CliOptions {
+  limit: number;
+  useCache: boolean;
+  format: string;
+  verbose: boolean;
 }
 
 export class CliHandler {
-  parseArguments(args: string[]): CliArguments {
-    // Remove node and script path
-    const processedArgs = args.slice(2);
+  constructor(
+    private useCase: GetUserActivity,
+    private presenter: IActivityPresenter
+  ) {}
 
-    if (
-      processedArgs.length === 0 ||
-      processedArgs.includes("--help") ||
-      processedArgs.includes("-h")
-    ) {
-      this.showHelp();
-      process.exit(0);
-    }
+  async handle(
+    username: string,
+    options: Partial<CliOptions> = {}
+  ): Promise<void> {
+    const { limit = 10, format = "simple", verbose = false } = options;
 
-    let username = "";
-    const options: ActivityOptions = {};
+    try {
+      // نمایش پیام خوش‌آمد
+      this.presenter.showWelcome();
 
-    for (let i = 0; i < processedArgs.length; i++) {
-      const arg = processedArgs[i];
-
-      if (arg.startsWith("--")) {
-        // Handle options
-        switch (arg) {
-          case "--limit":
-            if (i + 1 < processedArgs.length) {
-              const limit = parseInt(processedArgs[i + 1]);
-              if (!isNaN(limit) && limit > 0) {
-                options.limit = limit;
-                i++; // Skip next argument since we processed it
-              } else {
-                throw new Error("Limit must be a positive number");
-              }
-            } else {
-              throw new Error("Limit value is missing");
-            }
-            break;
-
-          case "--verbose":
-            options.verbose = true;
-            break;
-
-          default:
-            throw new Error(`Unknown option: ${arg}`);
-        }
-      } else if (!username) {
-        // First non-option argument is username
-        username = arg;
-      } else {
-        throw new Error(`Unexpected argument: ${arg}`);
+      // نمایش وضعیت در حال بارگذاری
+      if (verbose) {
+        this.presenter.showLoading();
       }
+
+      // اجرای use case
+      const result = await this.useCase.execute(username, limit);
+
+      // نمایش نتایج
+      this.presenter.showActivityResult(result, { format, verbose });
+
+      // نمایش وضعیت rate limit
+      if (verbose) {
+        this.presenter.showRateLimit(
+          result.rateLimit.limit,
+          result.rateLimit.remaining,
+          result.rateLimit.resetAt
+        );
+      }
+    } catch (error: any) {
+      this.presenter.showError(error);
+      throw error;
     }
-
-    if (!username) {
-      throw new Error("GitHub username is required");
-    }
-
-    return { username, options };
-  }
-
-  private showHelp(): void {
-    // Help will be displayed by the presenter
-    process.exit(0);
   }
 }
